@@ -37,6 +37,17 @@
   <div class="sub">با یک کلیک، افزونه روی سیستم همهٔ همکاران غیرفعال / فعال می‌شود (اعمال حداکثر تا ۵ دقیقه).</div>
 
   <div class="card">
+    <h2>یوزرهای آنلاین (زنده)</h2>
+    <div class="status">
+      <span id="pDot" class="dot unk"></span>
+      <span id="pCount" style="font-size:26px;font-weight:bold">—</span>
+      <span style="color:var(--mut);font-size:12px">نفر در حال استفاده</span>
+    </div>
+    <div id="pMeta" style="color:var(--mut);font-size:12px;margin-top:8px">در حال اتصال به کانال زنده…</div>
+    <div class="hint">هر نصبِ فعالِ افزونه (کروم یا فایرفاکس) هر ۲۰ ثانیه یک heartbeat می‌فرستد؛ شمارش بر اساس نصب‌های یکتاست و تا ۶۵ ثانیه بدون heartbeat، آفلاین محسوب می‌شود. فقط شناسهٔ تصادفی نصب + نوع مرورگر + نسخه ارسال می‌شود (بدون دادهٔ شخصی).</div>
+  </div>
+
+  <div class="card">
     <h2>وضعیت فعلی (زنده از GitHub)</h2>
     <div class="status"><span id="dot" class="dot unk"></span><span id="statusText">در حال خواندن…</span></div>
     <div id="statusMeta"></div>
@@ -70,6 +81,7 @@
   </div>
 </div>
 
+<script src="mqtt.min.js"></script>
 <script>
 var BRANCH = "main", FILE = "config.json";
 function $(id){ return document.getElementById(id); }
@@ -127,9 +139,44 @@ function send(disable){
 }
 
 $("token").value = localStorage.getItem("ctsKillToken") || "";
-$("repo").value = localStorage.getItem("ctsKillRepo") || "";
+$("repo").value = localStorage.getItem("ctsKillRepo") || "Aminfardkia/cts-killswitch";
 readStatus();
 setInterval(readStatus, 60000);
+
+/* ---- live online users (MQTT presence) ---- */
+var TOPIC = "cts-ext-9k4m7/presence/#";
+var users = {}; // installId -> {t, b, v}
+function renderPresence(){
+  var now = Date.now(), n = 0, chrome = 0, firefox = 0;
+  for (var id in users) {
+    if (now - users[id].t > 65000) { delete users[id]; continue; }
+    n++;
+    if (users[id].b === "firefox") firefox++; else chrome++;
+  }
+  $("pCount").textContent = n.toLocaleString("fa-IR");
+  $("pMeta").textContent = "کروم: " + chrome.toLocaleString("fa-IR") + " | فایرفاکس: " + firefox.toLocaleString("fa-IR") + " | آخرین به‌روزرسانی: " + new Date().toLocaleTimeString("fa-IR");
+}
+function startPresence(){
+  if (typeof mqtt === "undefined") { $("pMeta").textContent = "کتابخانهٔ MQTT بارگذاری نشد."; return; }
+  var c = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+    clientId: "cts-panel-" + Math.random().toString(36).slice(2, 10),
+    clean: true, reconnectPeriod: 10000, connectTimeout: 15000, keepalive: 30
+  });
+  c.on("connect", function(){
+    $("pDot").className = "dot on";
+    c.subscribe(TOPIC, { qos: 0 });
+  });
+  c.on("message", function(topic, payload){
+    try {
+      var j = JSON.parse(payload.toString());
+      if (j && j.id) users[j.id] = { t: Date.now(), b: j.b || "chrome", v: j.v || "?" };
+    } catch(e){}
+  });
+  c.on("close", function(){ $("pDot").className = "dot unk"; });
+  c.on("error", function(){ $("pDot").className = "dot off"; });
+  setInterval(renderPresence, 5000);
+}
+startPresence();
 </script>
 </body>
 </html>
