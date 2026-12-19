@@ -8,7 +8,15 @@
   :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --mut:#94a3b8; --red:#dc2626; --green:#16a34a; --blue:#2563eb; }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { background:var(--bg); color:var(--txt); font:14px/1.9 Tahoma,"Segoe UI",sans-serif; min-height:100vh; padding:24px 16px; }
-  .wrap { max-width:640px; margin:0 auto; }
+  .wrap { max-width:860px; margin:0 auto; }
+  table.users { width:100%; border-collapse:collapse; margin-top:12px; font-size:12px; }
+  table.users th, table.users td { border:1px solid var(--line); padding:7px 9px; text-align:right; }
+  table.users th { background:#0f172a; color:var(--mut); font-weight:normal; font-size:11px; }
+  table.users td.ltr { direction:ltr; text-align:left; }
+  .pill { display:inline-block; border-radius:20px; padding:1px 10px; font-size:11px; }
+  .pill.on { background:rgba(22,163,74,.18); color:#4ade80; border:1px solid rgba(22,163,74,.5); }
+  .pill.off { background:rgba(220,38,38,.15); color:#f87171; border:1px solid rgba(220,38,38,.4); }
+  .empty { color:var(--mut); font-size:12px; padding:14px 0; text-align:center; }
   h1 { font-size:20px; margin-bottom:4px; }
   .sub { color:var(--mut); font-size:12px; margin-bottom:20px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
@@ -44,7 +52,13 @@
       <span style="color:var(--mut);font-size:12px">نفر در حال استفاده</span>
     </div>
     <div id="pMeta" style="color:var(--mut);font-size:12px;margin-top:8px">در حال اتصال به کانال زنده…</div>
-    <div class="hint">هر نصبِ فعالِ افزونه (کروم یا فایرفاکس) هر ۲۰ ثانیه یک heartbeat می‌فرستد؛ شمارش بر اساس نصب‌های یکتاست و تا ۶۵ ثانیه بدون heartbeat، آفلاین محسوب می‌شود. فقط شناسهٔ تصادفی نصب + نوع مرورگر + نسخه ارسال می‌شود (بدون دادهٔ شخصی).</div>
+    <table class="users" id="uTable">
+      <thead><tr>
+        <th>نام اپراتور</th><th>سیستم</th><th>مرورگر</th><th>نسخه</th><th>وضعیت</th><th>آخرین بازدید</th>
+      </tr></thead>
+      <tbody id="uBody"><tr><td colspan="6" class="empty">هنوز نصبی گزارش نشده است.</td></tr></tbody>
+    </table>
+    <div class="hint">هر نصبِ فعالِ افزونه (کروم یا فایرفاکس) هر ۲۰ ثانیه یک heartbeat می‌فرستد. تا ۶۵ ثانیه بدون heartbeat، «آفلاین» محسوب می‌شود ولی در فهرست باقی می‌ماند تا آخرین بازدید دیده شود. نام اپراتور از نوار بالای CRM و سیستم از نوع سیستم‌عامل خوانده می‌شود.</div>
   </div>
 
   <div class="card">
@@ -145,16 +159,39 @@ setInterval(readStatus, 60000);
 
 /* ---- live online users (MQTT presence) ---- */
 var TOPIC = "cts-ext-9k4m7/presence/#";
-var users = {}; // installId -> {t, b, v}
+var users = {}; // installId -> {t, b, v, n, os}
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function ago(t){
+  var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 60) return s.toLocaleString("fa-IR") + " ثانیه پیش";
+  var m = Math.round(s / 60); if (m < 60) return m.toLocaleString("fa-IR") + " دقیقه پیش";
+  var h = Math.round(m / 60); if (h < 24) return h.toLocaleString("fa-IR") + " ساعت پیش";
+  return Math.round(h / 24).toLocaleString("fa-IR") + " روز پیش";
+}
 function renderPresence(){
-  var now = Date.now(), n = 0, chrome = 0, firefox = 0;
+  var now = Date.now(), n = 0, chrome = 0, firefox = 0, rows = [];
   for (var id in users) {
-    if (now - users[id].t > 65000) { delete users[id]; continue; }
-    n++;
-    if (users[id].b === "firefox") firefox++; else chrome++;
+    var u = users[id], online = (now - u.t) <= 65000;
+    if (online) { n++; if (u.b === "firefox") firefox++; else chrome++; }
+    rows.push({ u: u, online: online });
   }
+  rows.sort(function(a, b){ return (b.online - a.online) || (b.u.t - a.u.t); });
   $("pCount").textContent = n.toLocaleString("fa-IR");
-  $("pMeta").textContent = "کروم: " + chrome.toLocaleString("fa-IR") + " | فایرفاکس: " + firefox.toLocaleString("fa-IR") + " | آخرین به‌روزرسانی: " + new Date().toLocaleTimeString("fa-IR");
+  $("pMeta").textContent = "آنلاین — کروم: " + chrome.toLocaleString("fa-IR") + " | فایرفاکس: " + firefox.toLocaleString("fa-IR") + " | کل نصب‌های دیده‌شده: " + rows.length.toLocaleString("fa-IR") + " | به‌روزرسانی: " + new Date().toLocaleTimeString("fa-IR");
+  var html = "";
+  if (!rows.length) html = '<tr><td colspan="6" class="empty">هنوز نصبی گزارش نشده است.</td></tr>';
+  for (var i = 0; i < rows.length; i++) {
+    var u = rows[i].u, on = rows[i].online;
+    html += "<tr>"
+      + "<td>" + (u.n ? esc(u.n) : '<span style="color:var(--mut)">—</span>') + "</td>"
+      + "<td>" + esc(u.os || "?") + "</td>"
+      + "<td class='ltr'>" + (u.b === "firefox" ? "Firefox" : "Chrome") + "</td>"
+      + "<td class='ltr'>" + esc(u.v || "?") + "</td>"
+      + "<td><span class='pill " + (on ? "on" : "off") + "'>" + (on ? "آنلاین" : "آفلاین") + "</span></td>"
+      + "<td>" + ago(u.t) + "</td>"
+      + "</tr>";
+  }
+  $("uBody").innerHTML = html;
 }
 function startPresence(){
   if (typeof mqtt === "undefined") { $("pMeta").textContent = "کتابخانهٔ MQTT بارگذاری نشد."; return; }
@@ -169,7 +206,8 @@ function startPresence(){
   c.on("message", function(topic, payload){
     try {
       var j = JSON.parse(payload.toString());
-      if (j && j.id) users[j.id] = { t: Date.now(), b: j.b || "chrome", v: j.v || "?" };
+      if (j && j.id) users[j.id] = { t: Date.now(), b: j.b || "chrome", v: j.v || "?", n: j.n || "", os: j.os || "" };
+      renderPresence();
     } catch(e){}
   });
   c.on("close", function(){ $("pDot").className = "dot unk"; });
