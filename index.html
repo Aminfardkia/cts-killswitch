@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>کنترل از راه دور افزونه CTS</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --mut:#94a3b8; --red:#dc2626; --green:#16a34a; --blue:#2563eb; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--txt); font:14px/1.9 Tahoma,"Segoe UI",sans-serif; min-height:100vh; padding:24px 16px; }
+  .wrap { max-width:640px; margin:0 auto; }
+  h1 { font-size:20px; margin-bottom:4px; }
+  .sub { color:var(--mut); font-size:12px; margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .card h2 { font-size:14px; margin-bottom:12px; color:var(--mut); }
+  label { display:block; font-size:12px; color:var(--mut); margin:10px 0 4px; }
+  input[type=text],input[type=password],textarea { width:100%; background:#0f172a; border:1px solid var(--line); color:var(--txt); border-radius:8px; padding:9px 12px; font:13px/1.7 Tahoma,sans-serif; direction:ltr; text-align:left; }
+  textarea { direction:rtl; text-align:right; resize:vertical; min-height:56px; }
+  input:focus,textarea:focus { outline:none; border-color:var(--blue); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  button { border:none; border-radius:8px; padding:11px 18px; font:14px Tahoma,sans-serif; cursor:pointer; color:#fff; flex:1; min-width:150px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .b-red { background:var(--red); } .b-green { background:var(--green); } .b-blue { background:var(--blue); }
+  .status { display:flex; align-items:center; gap:10px; padding:12px; border-radius:8px; background:#0f172a; border:1px solid var(--line); }
+  .dot { width:12px; height:12px; border-radius:50%; flex-shrink:0; }
+  .dot.on { background:var(--green); } .dot.off { background:var(--red); } .dot.unk { background:var(--mut); }
+  #statusText { font-size:14px; }
+  #statusMeta { color:var(--mut); font-size:11px; margin-top:6px; }
+  #log { margin-top:12px; font-size:12px; color:var(--mut); white-space:pre-wrap; max-height:140px; overflow:auto; }
+  .hint { font-size:11px; color:var(--mut); margin-top:10px; line-height:1.9; }
+  .badge { display:inline-block; background:#0f172a; border:1px solid var(--line); border-radius:6px; padding:1px 8px; font-size:11px; direction:ltr; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>کنترل از راه دور افزونه CTS</h1>
+  <div class="sub">با یک کلیک، افزونه روی سیستم همهٔ همکاران غیرفعال / فعال می‌شود (اعمال حداکثر تا ۵ دقیقه).</div>
+
+  <div class="card">
+    <h2>وضعیت فعلی (زنده از GitHub)</h2>
+    <div class="status"><span id="dot" class="dot unk"></span><span id="statusText">در حال خواندن…</span></div>
+    <div id="statusMeta"></div>
+    <div class="row"><button class="b-blue" onclick="readStatus()">بررسی دوباره</button></div>
+  </div>
+
+  <div class="card">
+    <h2>اتصال به GitHub (یک‌بار)</h2>
+    <label>توکن دسترسی (GitHub PAT با دسترسی repo / contents:write)</label>
+    <input type="password" id="token" placeholder="github_pat_... یا ghp_..." autocomplete="off">
+    <label>مخزن (owner/repo)</label>
+    <input type="text" id="repo" placeholder="مثلاً myuser/cts-killswitch">
+    <div class="row"><button class="b-blue" onclick="saveConn()">ذخیره و اتصال</button></div>
+    <div class="hint">توکن فقط در localStorage همین مرورگر روی همین سیستم ذخیره می‌شود و فقط به api.github.com ارسال می‌شود. سازندهٔ توکن: GitHub → Settings → Developer settings → Personal access tokens.</div>
+  </div>
+
+  <div class="card">
+    <h2>فرمان</h2>
+    <label>پیامی که هنگام غیرفعال بودن روی صفحهٔ اپراتورها نمایش داده می‌شود</label>
+    <textarea id="message">افزونه CTS توسط مدیر غیرفعال شده است.</textarea>
+    <div class="row">
+      <button class="b-red" id="btnKill" onclick="send(true)">غیرفعال کردن همهٔ سیستم‌ها</button>
+      <button class="b-green" id="btnEnable" onclick="send(false)">فعال کردن دوباره</button>
+    </div>
+    <div id="log"></div>
+    <div class="hint">
+      • غیرفعال‌سازی: تمام دکمه‌ها/پنل‌های افزونه حذف می‌شوند، تایمرها متوقف و ارتباط با پس‌زمینه قطع می‌شود؛ یک نوار قرمز با پیام بالا نمایش داده می‌شود.<br>
+      • فعال‌سازی دوباره: وضعیت برمی‌گردد ولی برای اجرای کامل اسکریپت‌ها، اپراتورها باید صفحهٔ CRM را یک‌بار رفرش کنند.<br>
+      • اگر اینترنت/گیت‌هاب در دسترس نباشد، آخرین وضعیت شناخته‌شده حفظ می‌شود (fail-open).
+    </div>
+  </div>
+</div>
+
+<script>
+var BRANCH = "main", FILE = "config.json";
+function $(id){ return document.getElementById(id); }
+function log(t){ $("log").textContent = "[" + new Date().toLocaleTimeString("fa-IR") + "] " + t + "\n" + $("log").textContent; }
+function rawUrl(){ var r = $("repo").value.trim(); return r ? "https://raw.githubusercontent.com/" + r + "/" + BRANCH + "/" + FILE : ""; }
+function apiUrl(){ var r = $("repo").value.trim(); return r ? "https://api.github.com/repos/" + r + "/contents/" + FILE : ""; }
+
+function saveConn(){
+  localStorage.setItem("ctsKillToken", $("token").value.trim());
+  localStorage.setItem("ctsKillRepo", $("repo").value.trim());
+  log("اتصال ذخیره شد.");
+  readStatus();
+}
+
+function readStatus(){
+  var u = rawUrl();
+  if(!u){ $("statusText").textContent = "مخزن را وارد کنید."; return; }
+  $("statusText").textContent = "در حال خواندن…"; $("dot").className = "dot unk";
+  fetch(u + "?t=" + Date.now(), { cache:"no-store" })
+    .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function(j){
+      var off = !!j.disabled;
+      $("dot").className = "dot " + (off ? "off" : "on");
+      $("statusText").textContent = off ? "غیرفعال — افزونه روی همهٔ سیستم‌ها از کار افتاده" : "فعال — افزونه در حال کار است";
+      $("statusMeta").textContent = "پیام: " + (j.message || "-") + " | آخرین تغییر: " + (j.updatedAt ? new Date(j.updatedAt).toLocaleString("fa-IR") : "-");
+    })
+    .catch(function(e){ $("statusText").textContent = "خواندن ناموفق: " + e.message; $("dot").className = "dot unk"; });
+}
+
+function b64enc(s){ return btoa(unescape(encodeURIComponent(s))); }
+
+function send(disable){
+  var token = $("token").value.trim() || localStorage.getItem("ctsKillToken") || "";
+  var repo = $("repo").value.trim();
+  if(!token || !repo){ log("ابتدا توکن و مخزن را وارد و ذخیره کنید."); return; }
+  if(disable && !confirm("افزونه روی سیستم همهٔ همکاران غیرفعال شود؟")) return;
+  $("btnKill").disabled = $("btnEnable").disabled = true;
+  var headers = { "Authorization":"Bearer " + token, "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28" };
+  log("در حال خواندن نسخهٔ فعلی فایل…");
+  fetch(apiUrl() + "?ref=" + BRANCH, { headers:headers, cache:"no-store" })
+    .then(function(r){ if(!r.ok) throw new Error("GET HTTP " + r.status); return r.json(); })
+    .then(function(meta){
+      var cfg = { disabled:disable, message:$("message").value.trim(), updatedAt:new Date().toISOString(), updatedBy:"control-panel" };
+      var body = { message:(disable ? "kill: disable all" : "kill: enable all"), content:b64enc(JSON.stringify(cfg, null, 2)), sha:meta.sha, branch:BRANCH };
+      log("در حال نوشتن فرمان…");
+      return fetch(apiUrl(), { method:"PUT", headers:headers, body:JSON.stringify(body) });
+    })
+    .then(function(r){ if(!r.ok) return r.json().then(function(j){ throw new Error("PUT HTTP " + r.status + " " + (j.message||"")); }); return r.json(); })
+    .then(function(){
+      log(disable ? "فرمان غیرفعال‌سازی ثبت شد. تا ۵ دقیقه روی همهٔ سیستم‌ها اعمال می‌شود." : "فرمان فعال‌سازی ثبت شد. اپراتورها صفحه را رفرش کنند.");
+      setTimeout(readStatus, 2500);
+    })
+    .catch(function(e){ log("خطا: " + e.message); })
+    .finally(function(){ $("btnKill").disabled = $("btnEnable").disabled = false; });
+}
+
+$("token").value = localStorage.getItem("ctsKillToken") || "";
+$("repo").value = localStorage.getItem("ctsKillRepo") || "";
+readStatus();
+setInterval(readStatus, 60000);
+</script>
+</body>
+</html>
