@@ -37,6 +37,8 @@
   #log { margin-top:12px; font-size:12px; color:var(--mut); white-space:pre-wrap; max-height:140px; overflow:auto; }
   .hint { font-size:11px; color:var(--mut); margin-top:10px; line-height:1.9; }
   .badge { display:inline-block; background:#0f172a; border:1px solid var(--line); border-radius:6px; padding:1px 8px; font-size:11px; direction:ltr; }
+  button.mini { flex:none; min-width:0; padding:4px 12px; font-size:11px; border-radius:6px; }
+  .pill.blocked { background:rgba(220,38,38,.15); color:#f87171; border:1px solid rgba(220,38,38,.4); }
 </style>
 </head>
 <body>
@@ -54,9 +56,9 @@
     <div id="pMeta" style="color:var(--mut);font-size:12px;margin-top:8px">در حال اتصال به کانال زنده…</div>
     <table class="users" id="uTable">
       <thead><tr>
-        <th>نام اپراتور</th><th>سیستم</th><th>مرورگر</th><th>نسخه</th><th>وضعیت</th><th>آخرین بازدید</th>
+        <th>نام اپراتور</th><th>سیستم</th><th>مرورگر</th><th>نسخه</th><th>وضعیت</th><th>آخرین بازدید</th><th>عملیات</th>
       </tr></thead>
-      <tbody id="uBody"><tr><td colspan="6" class="empty">هنوز نصبی گزارش نشده است.</td></tr></tbody>
+      <tbody id="uBody"><tr><td colspan="7" class="empty">هنوز نصبی گزارش نشده است.</td></tr></tbody>
     </table>
     <div class="hint">هر نصبِ فعالِ افزونه (کروم یا فایرفاکس) هر ۲۰ ثانیه یک heartbeat می‌فرستد. تا ۶۵ ثانیه بدون heartbeat، «آفلاین» محسوب می‌شود ولی در فهرست باقی می‌ماند تا آخرین بازدید دیده شود. نام اپراتور از نوار بالای CRM و سیستم از نوع سیستم‌عامل خوانده می‌شود.</div>
   </div>
@@ -93,6 +95,18 @@
       • اگر اینترنت/گیت‌هاب در دسترس نباشد، آخرین وضعیت شناخته‌شده حفظ می‌شود (fail-open).
     </div>
   </div>
+
+  <div class="card">
+    <h2>انتشار به‌روزرسانی (اطلاع‌رسانی به اپراتورها)</h2>
+    <label>شمارهٔ نسخهٔ جدید (مثلاً 7.9)</label>
+    <input type="text" id="upVer" placeholder="7.9">
+    <label>لینک دانلود بستهٔ کروم (Chrome .zip)</label>
+    <input type="text" id="upChrome" placeholder="https://.../CTS-...-Chrome.zip">
+    <label>لینک دانلود بستهٔ فایرفاکس (Firefox .xpi)</label>
+    <input type="text" id="upFirefox" placeholder="https://.../CTS-...-Firefox.xpi">
+    <div class="row"><button class="b-blue" onclick="publishUpdate()">انتشار آپدیت</button></div>
+    <div class="hint">با انتشار، روی سیستم اپراتورها یک اعلان «نسخهٔ جدید موجود است» نمایش داده می‌شود و با یک کلیک صفحهٔ دانلود باز می‌شود. چون نسخه‌ها به‌صورت محلی (unpacked / xpi) نصب می‌شوند، به‌روزرسانی خودکارِ بی‌دردسر ممکن نیست و دانلود + نصب مجدد لازم است.</div>
+  </div>
 </div>
 
 <script src="mqtt.min.js"></script>
@@ -121,35 +135,66 @@ function readStatus(){
       $("dot").className = "dot " + (off ? "off" : "on");
       $("statusText").textContent = off ? "غیرفعال — افزونه روی همهٔ سیستم‌ها از کار افتاده" : "فعال — افزونه در حال کار است";
       $("statusMeta").textContent = "پیام: " + (j.message || "-") + " | آخرین تغییر: " + (j.updatedAt ? new Date(j.updatedAt).toLocaleString("fa-IR") : "-");
+      blockedArr = Array.isArray(j.blocked) ? j.blocked : [];
+      if (j.latest) $("upVer").value = j.latest;
+      if (j.chromeUrl) $("upChrome").value = j.chromeUrl;
+      if (j.firefoxUrl) $("upFirefox").value = j.firefoxUrl;
+      renderPresence();
     })
     .catch(function(e){ $("statusText").textContent = "خواندن ناموفق: " + e.message; $("dot").className = "dot unk"; });
 }
 
 function b64enc(s){ return btoa(unescape(encodeURIComponent(s))); }
+function b64dec(s){ return decodeURIComponent(escape(atob(String(s).replace(/\n/g,"")))); }
 
-function send(disable){
+/* Read the current config, apply a mutation, write it back (preserves all fields). */
+function updateConfig(mutate, commitMsg, done){
   var token = $("token").value.trim() || localStorage.getItem("ctsKillToken") || "";
   var repo = $("repo").value.trim();
-  if(!token || !repo){ log("ابتدا توکن و مخزن را وارد و ذخیره کنید."); return; }
-  if(disable && !confirm("افزونه روی سیستم همهٔ همکاران غیرفعال شود؟")) return;
-  $("btnKill").disabled = $("btnEnable").disabled = true;
+  if(!token || !repo){ log("ابتدا توکن و مخزن را وارد و ذخیره کنید."); if(done)done(false); return; }
   var headers = { "Authorization":"Bearer " + token, "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28" };
-  log("در حال خواندن نسخهٔ فعلی فایل…");
   fetch(apiUrl() + "?ref=" + BRANCH, { headers:headers, cache:"no-store" })
     .then(function(r){ if(!r.ok) throw new Error("GET HTTP " + r.status); return r.json(); })
     .then(function(meta){
-      var cfg = { disabled:disable, message:$("message").value.trim(), updatedAt:new Date().toISOString(), updatedBy:"control-panel" };
-      var body = { message:(disable ? "kill: disable all" : "kill: enable all"), content:b64enc(JSON.stringify(cfg, null, 2)), sha:meta.sha, branch:BRANCH };
-      log("در حال نوشتن فرمان…");
+      var cfg = {};
+      try { cfg = JSON.parse(b64dec(meta.content)); } catch(e){ cfg = {}; }
+      mutate(cfg);
+      cfg.updatedAt = new Date().toISOString(); cfg.updatedBy = "control-panel";
+      var body = { message:commitMsg, content:b64enc(JSON.stringify(cfg, null, 2)), sha:meta.sha, branch:BRANCH };
       return fetch(apiUrl(), { method:"PUT", headers:headers, body:JSON.stringify(body) });
     })
     .then(function(r){ if(!r.ok) return r.json().then(function(j){ throw new Error("PUT HTTP " + r.status + " " + (j.message||"")); }); return r.json(); })
-    .then(function(){
-      log(disable ? "فرمان غیرفعال‌سازی ثبت شد. تا ۵ دقیقه روی همهٔ سیستم‌ها اعمال می‌شود." : "فرمان فعال‌سازی ثبت شد. اپراتورها صفحه را رفرش کنند.");
-      setTimeout(readStatus, 2500);
-    })
-    .catch(function(e){ log("خطا: " + e.message); })
-    .finally(function(){ $("btnKill").disabled = $("btnEnable").disabled = false; });
+    .then(function(){ log(commitMsg + " — ثبت شد (اعمال تا ۵ دقیقه)."); if(done)done(true); setTimeout(readStatus, 2000); })
+    .catch(function(e){ log("خطا: " + e.message); if(done)done(false); });
+}
+
+function send(disable){
+  if(disable && !confirm("افزونه روی سیستم همهٔ همکاران غیرفعال شود؟")) return;
+  $("btnKill").disabled = $("btnEnable").disabled = true;
+  updateConfig(function(cfg){ cfg.disabled = disable; cfg.message = $("message").value.trim(); },
+    disable ? "kill: disable all" : "kill: enable all",
+    function(){ $("btnKill").disabled = $("btnEnable").disabled = false; });
+}
+
+/* Per-user block / unblock from the live users table. */
+function toggleBlock(id){
+  var isBlocked = blockedArr.indexOf(id) >= 0;
+  if(!isBlocked && !confirm("افزونه فقط روی سیستم این اپراتور غیرفعال شود؟")) return;
+  updateConfig(function(cfg){
+    cfg.blocked = Array.isArray(cfg.blocked) ? cfg.blocked : [];
+    var i = cfg.blocked.indexOf(id);
+    if(i >= 0) cfg.blocked.splice(i, 1); else cfg.blocked.push(id);
+  }, (isBlocked ? "unblock: " : "block: ") + id);
+}
+
+function publishUpdate(){
+  var v = $("upVer").value.trim();
+  if(!v){ log("شمارهٔ نسخهٔ جدید را وارد کنید."); return; }
+  updateConfig(function(cfg){
+    cfg.latest = v;
+    cfg.chromeUrl = $("upChrome").value.trim();
+    cfg.firefoxUrl = $("upFirefox").value.trim();
+  }, "update: publish " + v);
 }
 
 $("token").value = localStorage.getItem("ctsKillToken") || "";
@@ -159,7 +204,8 @@ setInterval(readStatus, 60000);
 
 /* ---- live online users (MQTT presence) ---- */
 var TOPIC = "cts-ext-9k4m7/presence/#";
-var users = {}; // installId -> {t, b, v, n, os}
+var users = {}; // installId -> {id, t, b, v, n, os}
+var blockedArr = []; // install ids currently blocked (from config)
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
 function ago(t){
   var s = Math.max(0, Math.round((Date.now() - t) / 1000));
@@ -179,16 +225,22 @@ function renderPresence(){
   $("pCount").textContent = n.toLocaleString("fa-IR");
   $("pMeta").textContent = "آنلاین — کروم: " + chrome.toLocaleString("fa-IR") + " | فایرفاکس: " + firefox.toLocaleString("fa-IR") + " | کل نصب‌های دیده‌شده: " + rows.length.toLocaleString("fa-IR") + " | به‌روزرسانی: " + new Date().toLocaleTimeString("fa-IR");
   var html = "";
-  if (!rows.length) html = '<tr><td colspan="6" class="empty">هنوز نصبی گزارش نشده است.</td></tr>';
+  if (!rows.length) html = '<tr><td colspan="7" class="empty">هنوز نصبی گزارش نشده است.</td></tr>';
   for (var i = 0; i < rows.length; i++) {
     var u = rows[i].u, on = rows[i].online;
+    var blocked = blockedArr.indexOf(u.id) >= 0;
+    var status = blocked
+      ? '<span class="pill blocked">قطع شده</span>'
+      : '<span class="pill ' + (on ? "on" : "off") + '">' + (on ? "آنلاین" : "آفلاین") + '</span>';
+    var action = '<button class="mini ' + (blocked ? "b-green" : "b-red") + '" onclick="toggleBlock(\'' + esc(u.id) + '\')">' + (blocked ? "وصل کردن" : "قطع") + '</button>';
     html += "<tr>"
       + "<td>" + (u.n ? esc(u.n) : '<span style="color:var(--mut)">—</span>') + "</td>"
       + "<td>" + esc(u.os || "?") + "</td>"
       + "<td class='ltr'>" + (u.b === "firefox" ? "Firefox" : "Chrome") + "</td>"
       + "<td class='ltr'>" + esc(u.v || "?") + "</td>"
-      + "<td><span class='pill " + (on ? "on" : "off") + "'>" + (on ? "آنلاین" : "آفلاین") + "</span></td>"
+      + "<td>" + status + "</td>"
       + "<td>" + ago(u.t) + "</td>"
+      + "<td>" + action + "</td>"
       + "</tr>";
   }
   $("uBody").innerHTML = html;
@@ -206,7 +258,7 @@ function startPresence(){
   c.on("message", function(topic, payload){
     try {
       var j = JSON.parse(payload.toString());
-      if (j && j.id) users[j.id] = { t: Date.now(), b: j.b || "chrome", v: j.v || "?", n: j.n || "", os: j.os || "" };
+      if (j && j.id) users[j.id] = { id: j.id, t: Date.now(), b: j.b || "chrome", v: j.v || "?", n: j.n || "", os: j.os || "" };
       renderPresence();
     } catch(e){}
   });
