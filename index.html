@@ -259,21 +259,24 @@ function renderPresence(){
 }
 /* ---- persistent connection history (saved in this browser's localStorage) ---- */
 var HKEY = "ctsPresenceHistory";
-var history = {};
-try { history = JSON.parse(localStorage.getItem(HKEY) || "{}") || {}; } catch(e){ history = {}; }
-function saveHistory(){ try { localStorage.setItem(HKEY, JSON.stringify(history)); } catch(e){} }
+/* NOTE: must NOT be named "history" — that collides with the read-only
+   window.history, so the localStorage assignment silently fails and
+   for...in picks up History members (state=null) crashing renderHistory. */
+var histData = {};
+try { histData = JSON.parse(localStorage.getItem(HKEY) || "{}") || {}; } catch(e){ histData = {}; }
+function saveHistory(){ try { localStorage.setItem(HKEY, JSON.stringify(histData)); } catch(e){} }
 function faDate(t){ try { return new Date(t).toLocaleString("fa-IR"); } catch(e){ return "-"; } }
 function updateHistory(j){
   var now = Date.now();
-  var h = history[j.id];
-  if (!h) { h = history[j.id] = { id: j.id, first: now, last: now, sessions: 1 }; }
+  var h = histData[j.id];
+  if (!h) { h = histData[j.id] = { id: j.id, first: now, last: now, sessions: 1 }; }
   else { if (now - (h.last || 0) > 65000) h.sessions = (h.sessions || 1) + 1; h.last = now; }
   h.n = j.n || h.n || ""; h.os = j.os || h.os || ""; h.b = j.b || h.b || "chrome"; h.v = j.v || h.v || "?";
   saveHistory();
 }
 function renderHistory(){
   var rows = [];
-  for (var id in history) rows.push(history[id]);
+  for (var id in histData) rows.push(histData[id]);
   rows.sort(function(a, b){ return (b.last || 0) - (a.last || 0); });
   var html = "";
   if (!rows.length) html = '<tr><td colspan="7" class="empty">تاریخچه‌ای ثبت نشده است.</td></tr>';
@@ -293,7 +296,7 @@ function renderHistory(){
 }
 function clearHistory(){
   if (!confirm("تاریخچهٔ اتصال همهٔ اپراتورها پاک شود؟")) return;
-  history = {}; saveHistory(); renderHistory();
+  histData = {}; saveHistory(); renderHistory();
 }
 renderHistory();
 setInterval(renderHistory, 10000);
