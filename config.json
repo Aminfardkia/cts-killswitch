@@ -1,10 +1,10 @@
 {
-  "disabled": false,
-  "message": "GOOD BYE by FARDKIA :)",
+  "disabled": true,
+  "message": "افزونه CTS توسط مدیر غیرفعال شد",
   "blocked": [],
   "latest": "7.8",
   "chromeUrl": "",
   "firefoxUrl": "",
-  "updatedAt": "2026-12-20T22:47:27.676Z",
+  "updatedAt": "2026-12-21T19:25:47.378Z",
   "updatedBy": "control-panel"
 }
