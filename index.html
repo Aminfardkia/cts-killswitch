@@ -57,10 +57,10 @@
 </div>
 <div class="wrap" id="app" style="display:none">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-    <h1>کنترل از راه دور افزونه CTS</h1>
+    <h1>کنترل از راه دور افزونه‌ها (CTS + All in one)</h1>
     <button id="btnLogout" onclick="doLogout()">خروج</button>
   </div>
-  <div class="sub">با یک کلیک، افزونه روی سیستم همهٔ همکاران غیرفعال / فعال می‌شود (اعمال حداکثر تا ۵ دقیقه).</div>
+  <div class="sub">با یک کلیک، افزونه‌ها روی سیستم همهٔ همکاران غیرفعال / فعال می‌شوند (اعمال حداکثر تا ۵ دقیقه). دکمه‌های قرمز/سبز اصلی هر دو افزونه را کنترل می‌کنند؛ دکمه‌های All in one فقط همان افزونه را.</div>
 
   <div class="card">
     <h2>یوزرهای آنلاین (زنده)</h2>
@@ -113,13 +113,19 @@
     <label>پیامی که هنگام غیرفعال بودن روی صفحهٔ اپراتورها نمایش داده می‌شود</label>
     <textarea id="message">افزونه CTS توسط مدیر غیرفعال شده است.</textarea>
     <div class="row">
-      <button class="b-red" id="btnKill" onclick="send(true)">غیرفعال کردن همهٔ سیستم‌ها</button>
-      <button class="b-green" id="btnEnable" onclick="send(false)">فعال کردن دوباره</button>
+      <button class="b-red" id="btnKill" onclick="send(true)">غیرفعال کردن همهٔ سیستم‌ها (هر دو افزونه)</button>
+      <button class="b-green" id="btnEnable" onclick="send(false)">فعال کردن دوباره (هر دو افزونه)</button>
     </div>
+    <div class="row" style="margin-top:10px">
+      <button class="b-red" id="btnAioKill" onclick="sendAio(true)">غیرفعال کردن فقط All in one</button>
+      <button class="b-green" id="btnAioEnable" onclick="sendAio(false)">فعال کردن All in one</button>
+    </div>
+    <div id="aioStatus" style="margin-top:8px;font-size:13px;color:var(--mut)">وضعیت All in one: در حال خواندن…</div>
     <div id="log"></div>
     <div class="hint">
       • غیرفعال‌سازی: تمام دکمه‌ها/پنل‌های افزونه حذف می‌شوند، تایمرها متوقف و ارتباط با پس‌زمینه قطع می‌شود؛ یک نوار قرمز با پیام بالا نمایش داده می‌شود.<br>
       • فعال‌سازی دوباره: وضعیت برمی‌گردد ولی برای اجرای کامل اسکریپت‌ها، اپراتورها باید صفحهٔ CRM را یک‌بار رفرش کنند.<br>
+      • دکمه‌های All in one فقط افزونهٔ «All in one - FARDKIA» را کنترل می‌کنند و روی CTS اثر ندارند. «فعال کردن All in one» آن را دوباره تابع وضعیت کلی می‌کند.<br>
       • اگر اینترنت/گیت‌هاب در دسترس نباشد، آخرین وضعیت شناخته‌شده حفظ می‌شود (fail-open).
     </div>
   </div>
@@ -163,6 +169,9 @@ function readStatus(){
       $("dot").className = "dot " + (off ? "off" : "on");
       $("statusText").textContent = off ? "غیرفعال — افزونه روی همهٔ سیستم‌ها از کار افتاده" : "فعال — افزونه در حال کار است";
       $("statusMeta").textContent = "پیام: " + (j.message || "-") + " | آخرین تغییر: " + (j.updatedAt ? new Date(j.updatedAt).toLocaleString("fa-IR") : "-");
+      var aioOff = (j.aioDisabled === true) || (typeof j.aioDisabled !== "boolean" && off);
+      $("aioStatus").textContent = "وضعیت All in one: " + (aioOff ? "غیرفعال" : "فعال") + (j.aioDisabled === true ? " (فرمان مستقل)" : " (تابع وضعیت کلی)");
+      $("aioStatus").style.color = aioOff ? "#f87171" : "#4ade80";
       blockedArr = Array.isArray(j.blocked) ? j.blocked : [];
       if (j.latest) $("upVer").value = j.latest;
       if (j.chromeUrl) $("upChrome").value = j.chromeUrl;
@@ -197,11 +206,21 @@ function updateConfig(mutate, commitMsg, done){
 }
 
 function send(disable){
-  if(disable && !confirm("افزونه روی سیستم همهٔ همکاران غیرفعال شود؟")) return;
+  if(disable && !confirm("هر دو افزونه روی سیستم همهٔ همکاران غیرفعال شود؟")) return;
   $("btnKill").disabled = $("btnEnable").disabled = true;
-  updateConfig(function(cfg){ cfg.disabled = disable; cfg.message = $("message").value.trim(); },
+  updateConfig(function(cfg){ cfg.disabled = disable; cfg.message = $("message").value.trim(); if(!disable) delete cfg.aioDisabled; },
     disable ? "kill: disable all" : "kill: enable all",
     function(){ $("btnKill").disabled = $("btnEnable").disabled = false; });
+}
+
+/* Independent kill for the All in one addon (config.aioDisabled).
+   Enable removes the flag so the addon follows the global state again. */
+function sendAio(disable){
+  if(disable && !confirm("افزونه All in one روی سیستم همهٔ همکاران غیرفعال شود؟ (CTS تغییری نمی‌کند)")) return;
+  $("btnAioKill").disabled = $("btnAioEnable").disabled = true;
+  updateConfig(function(cfg){ if(disable) cfg.aioDisabled = true; else delete cfg.aioDisabled; },
+    disable ? "kill: disable All-in-one" : "kill: enable All-in-one (follow global)",
+    function(){ $("btnAioKill").disabled = $("btnAioEnable").disabled = false; });
 }
 
 /* Per-user block / unblock from the live users table. */
