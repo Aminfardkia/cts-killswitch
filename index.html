@@ -113,19 +113,25 @@
     <label>پیامی که هنگام غیرفعال بودن روی صفحهٔ اپراتورها نمایش داده می‌شود</label>
     <textarea id="message">افزونه CTS توسط مدیر غیرفعال شده است.</textarea>
     <div class="row">
-      <button class="b-red" id="btnKill" onclick="send(true)">غیرفعال کردن همهٔ سیستم‌ها (هر دو افزونه)</button>
-      <button class="b-green" id="btnEnable" onclick="send(false)">فعال کردن دوباره (هر دو افزونه)</button>
+      <button class="b-red" id="btnKill" onclick="send(true)">غیرفعال کردن همهٔ سیستم‌ها (همهٔ افزونه‌ها)</button>
+      <button class="b-green" id="btnEnable" onclick="send(false)">فعال کردن دوباره (همهٔ افزونه‌ها)</button>
     </div>
     <div class="row" style="margin-top:10px">
       <button class="b-red" id="btnAioKill" onclick="sendAio(true)">غیرفعال کردن فقط All in one</button>
       <button class="b-green" id="btnAioEnable" onclick="sendAio(false)">فعال کردن All in one</button>
     </div>
     <div id="aioStatus" style="margin-top:8px;font-size:13px;color:var(--mut)">وضعیت All in one: در حال خواندن…</div>
+    <div class="row" style="margin-top:10px">
+      <button class="b-red" id="btnSmKill" onclick="sendSm(true)">غیرفعال کردن فقط شاتل موبایل</button>
+      <button class="b-green" id="btnSmEnable" onclick="sendSm(false)">فعال کردن شاتل موبایل</button>
+    </div>
+    <div id="smStatus" style="margin-top:8px;font-size:13px;color:var(--mut)">وضعیت شاتل موبایل: در حال خواندن…</div>
     <div id="log"></div>
     <div class="hint">
       • غیرفعال‌سازی: تمام دکمه‌ها/پنل‌های افزونه حذف می‌شوند، تایمرها متوقف و ارتباط با پس‌زمینه قطع می‌شود؛ یک نوار قرمز با پیام بالا نمایش داده می‌شود.<br>
       • فعال‌سازی دوباره: وضعیت برمی‌گردد ولی برای اجرای کامل اسکریپت‌ها، اپراتورها باید صفحهٔ CRM را یک‌بار رفرش کنند.<br>
       • دکمه‌های All in one فقط افزونهٔ «All in one - FARDKIA» را کنترل می‌کنند و روی CTS اثر ندارند. «فعال کردن All in one» آن را دوباره تابع وضعیت کلی می‌کند.<br>
+      • دکمه‌های شاتل موبایل فقط افزونهٔ «CRM-Shatel-Mobile» (crm.shatelmobile.ir) را کنترل می‌کنند. «فعال کردن شاتل موبایل» آن را دوباره تابع وضعیت کلی می‌کند.<br>
       • اگر اینترنت/گیت‌هاب در دسترس نباشد، آخرین وضعیت شناخته‌شده حفظ می‌شود (fail-open).
     </div>
   </div>
@@ -172,6 +178,9 @@ function readStatus(){
       var aioOff = (j.aioDisabled === true) || (typeof j.aioDisabled !== "boolean" && off);
       $("aioStatus").textContent = "وضعیت All in one: " + (aioOff ? "غیرفعال" : "فعال") + (j.aioDisabled === true ? " (فرمان مستقل)" : " (تابع وضعیت کلی)");
       $("aioStatus").style.color = aioOff ? "#f87171" : "#4ade80";
+      var smOff = (j.smDisabled === true) || (typeof j.smDisabled !== "boolean" && off);
+      $("smStatus").textContent = "وضعیت شاتل موبایل: " + (smOff ? "غیرفعال" : "فعال") + (j.smDisabled === true ? " (فرمان مستقل)" : " (تابع وضعیت کلی)");
+      $("smStatus").style.color = smOff ? "#f87171" : "#4ade80";
       blockedArr = Array.isArray(j.blocked) ? j.blocked : [];
       if (j.latest) $("upVer").value = j.latest;
       if (j.chromeUrl) $("upChrome").value = j.chromeUrl;
@@ -206,9 +215,9 @@ function updateConfig(mutate, commitMsg, done){
 }
 
 function send(disable){
-  if(disable && !confirm("هر دو افزونه روی سیستم همهٔ همکاران غیرفعال شود؟")) return;
+  if(disable && !confirm("همهٔ افزونه‌ها روی سیستم همهٔ همکاران غیرفعال شود؟")) return;
   $("btnKill").disabled = $("btnEnable").disabled = true;
-  updateConfig(function(cfg){ cfg.disabled = disable; cfg.message = $("message").value.trim(); if(!disable) delete cfg.aioDisabled; },
+  updateConfig(function(cfg){ cfg.disabled = disable; cfg.message = $("message").value.trim(); if(!disable){ delete cfg.aioDisabled; delete cfg.smDisabled; } },
     disable ? "kill: disable all" : "kill: enable all",
     function(){ $("btnKill").disabled = $("btnEnable").disabled = false; });
 }
@@ -221,6 +230,16 @@ function sendAio(disable){
   updateConfig(function(cfg){ if(disable) cfg.aioDisabled = true; else delete cfg.aioDisabled; },
     disable ? "kill: disable All-in-one" : "kill: enable All-in-one (follow global)",
     function(){ $("btnAioKill").disabled = $("btnAioEnable").disabled = false; });
+}
+
+/* Independent kill for the CRM-Shatel-Mobile addon (config.smDisabled).
+   Enable removes the flag so the addon follows the global state again. */
+function sendSm(disable){
+  if(disable && !confirm("افزونه شاتل موبایل روی سیستم همهٔ همکاران غیرفعال شود؟ (CTS و All in one تغییری نمی‌کنند)")) return;
+  $("btnSmKill").disabled = $("btnSmEnable").disabled = true;
+  updateConfig(function(cfg){ if(disable) cfg.smDisabled = true; else delete cfg.smDisabled; },
+    disable ? "kill: disable Shatel-Mobile" : "kill: enable Shatel-Mobile (follow global)",
+    function(){ $("btnSmKill").disabled = $("btnSmEnable").disabled = false; });
 }
 
 /* Per-user block / unblock from the live users table. */
